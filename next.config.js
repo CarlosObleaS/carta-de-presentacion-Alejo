@@ -1,16 +1,13 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  headers: async () => [
-    {
-      source: "/(.*)",
-      headers: [
-        {
-          key: "Cross-Origin-Opener-Policy",
-          value: "same-origin-allow-popups",
-        },
-      ],
-    },
-  ],
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "api.qrserver.com",
+      },
+    ],
+  },
 };
 
-export default nextConfig;
+module.exports = nextConfig;
