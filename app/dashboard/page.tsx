@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL!;
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -15,6 +17,54 @@ export default function DashboardPage() {
 
   const [fullName, setFullName] = useState("");
   const [bio, setBio] = useState("");
+
+  const [loading, setLoading] = useState(true);
+
+  /* =======================
+     HIDRATAR DESDE BACKEND
+  ======================== */
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const token = localStorage.getItem("token");
+        if (!token) {
+          setLoading(false);
+          return;
+        }
+
+        const res = await fetch(`${API_URL}/api/profile/me`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (!res.ok) {
+          setLoading(false);
+          return;
+        }
+
+        const data = await res.json();
+
+        if (data.profile) {
+          setFullName(data.profile.full_name || "");
+          setBio(data.profile.bio || "");
+
+          if (data.profile.avatar) {
+            setAvatar(`${API_URL}${data.profile.avatar}`);
+          }
+
+          setSocials(data.socials || []);
+        }
+
+        setLoading(false);
+      } catch (error) {
+        console.error("Error loading profile:", error);
+        setLoading(false);
+      }
+    };
+
+    fetchProfile();
+  }, []);
 
   const goToProfile = () => {
     router.push("/dashboard/profile");
@@ -50,7 +100,7 @@ export default function DashboardPage() {
         formData.append("avatar", avatarFile);
       }
 
-      const res = await fetch("http://localhost:4000/api/profile", {
+      const res = await fetch(`${API_URL}/api/profile`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -65,11 +115,21 @@ export default function DashboardPage() {
       }
 
       const data = await res.json();
+
       window.location.href = `/dashboard/preview?username=${data.username}`;
-    } catch {
+    } catch (error) {
+      console.error(error);
       alert("Error de conexión con el servidor");
     }
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-white">
+        Cargando perfil...
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--bg-main)] flex items-center justify-center px-4">
@@ -85,6 +145,7 @@ export default function DashboardPage() {
                 width={56}
                 height={56}
                 className="object-cover"
+                unoptimized
               />
             </div>
 
@@ -175,28 +236,16 @@ export default function DashboardPage() {
                   setSocials([...socials, { platform: e.target.value, url: "" }]);
                   setShowSelector(false);
                 }}
-                className="
-                  w-full
-                  bg-[#111]
-                  border border-[var(--border-soft)]
-                  rounded-md
-                  px-4 py-3
-                  text-sm
-                  text-white
-                  outline-none
-                  focus:border-[var(--gold)]
-                "
+                className="w-full bg-[#111] border border-[var(--border-soft)] rounded-md px-4 py-3 text-sm text-white outline-none focus:border-[var(--gold)]"
               >
-                <option value="" className="bg-black text-gray-400">
-                  Selecciona una red social
-                </option>
-                <option value="whatsapp" className="bg-black text-white">WhatsApp</option>
-                <option value="instagram" className="bg-black text-white">Instagram</option>
-                <option value="facebook" className="bg-black text-white">Facebook</option>
-                <option value="linkedin" className="bg-black text-white">LinkedIn</option>
-                <option value="tiktok" className="bg-black text-white">TikTok</option>
-                <option value="gmail" className="bg-black text-white">Gmail</option>
-                <option value="website" className="bg-black text-white">Sitio web</option>
+                <option value="">Selecciona una red social</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="instagram">Instagram</option>
+                <option value="facebook">Facebook</option>
+                <option value="linkedin">LinkedIn</option>
+                <option value="tiktok">TikTok</option>
+                <option value="gmail">Gmail</option>
+                <option value="website">Sitio web</option>
               </select>
             )}
 

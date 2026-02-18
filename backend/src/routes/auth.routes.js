@@ -8,10 +8,6 @@ import { OAuth2Client } from "google-auth-library";
 const router = express.Router();
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-
-
-
-
 /* ================= REGISTRO ================= */
 router.post("/register", async (req, res) => {
   const { name, email, password } = req.body;
@@ -33,11 +29,14 @@ router.post("/register", async (req, res) => {
 
     const newUser = await pool.query(
       `INSERT INTO users (name, email, password, trial_ends_at, subscription_status)
-       VALUES ($1,$2,$3,$4,'trial') RETURNING id, email`,
+       VALUES ($1,$2,$3,$4,'trial') 
+       RETURNING id, email`,
       [name, email, hashedPassword, trialDate]
     );
 
-    const profileUrl = `http://localhost:3000/u/${newUser.rows[0].id}`;
+    // ✅ IMPORTANTE — ya no usar localhost hardcodeado
+    const profileUrl = `${process.env.FRONTEND_URL}/u/${newUser.rows[0].id}`;
+
     const qrImage = await QRCode.toDataURL(profileUrl);
 
     res.json({
@@ -47,21 +46,20 @@ router.post("/register", async (req, res) => {
     });
 
   } catch (error) {
-    console.error(error);
+    console.error("Register error:", error);
     res.status(500).json({ message: "Error en el servidor" });
   }
 });
-
-
-
-
 
 /* ================= LOGIN NORMAL ================= */
 router.post("/login", async (req, res) => {
   const { email, password } = req.body;
 
   try {
-    const result = await pool.query("SELECT * FROM users WHERE email=$1", [email]);
+    const result = await pool.query(
+      "SELECT * FROM users WHERE email=$1",
+      [email]
+    );
 
     if (result.rows.length === 0) {
       return res.status(400).json({ message: "Correo no encontrado" });
@@ -70,7 +68,9 @@ router.post("/login", async (req, res) => {
     const user = result.rows[0];
 
     if (!user.password) {
-      return res.status(400).json({ message: "Este usuario usa Google para iniciar sesión" });
+      return res.status(400).json({
+        message: "Este usuario usa Google para iniciar sesión"
+      });
     }
 
     const validPass = await bcrypt.compare(password, user.password);
@@ -87,9 +87,11 @@ router.post("/login", async (req, res) => {
       return res.status(403).json({ message: "Tu periodo gratuito terminó" });
     }
 
-    const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET, {
-      expiresIn: "7d",
-    });
+    const token = jwt.sign(
+      { id: user.id },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
 
     res.json({
       token,
@@ -103,14 +105,10 @@ router.post("/login", async (req, res) => {
     });
 
   } catch (error) {
-    console.error(error);
+    console.error("Login error:", error);
     res.status(500).json({ message: "Error en login" });
   }
 });
-
-
-
-
 
 /* ================= GOOGLE LOGIN ================= */
 router.post("/google", async (req, res) => {
@@ -128,9 +126,11 @@ router.post("/google", async (req, res) => {
 
     const { email, name, sub } = ticket.getPayload();
 
-    let user = await pool.query("SELECT * FROM users WHERE email=$1", [email]);
+    let user = await pool.query(
+      "SELECT * FROM users WHERE email=$1",
+      [email]
+    );
 
-    // Si no existe → crear usuario
     if (user.rows.length === 0) {
       const trialDate = new Date();
       trialDate.setDate(trialDate.getDate() + 30);
@@ -139,15 +139,17 @@ router.post("/google", async (req, res) => {
         `INSERT INTO users (name, email, password, trial_ends_at, subscription_status)
          VALUES ($1,$2,$3,$4,'trial')
          RETURNING id,name,email,subscription_status,trial_ends_at`,
-        [name, email, sub, trialDate] // sub como password dummy
+        [name, email, sub, trialDate]
       );
     }
 
     const dbUser = user.rows[0];
 
-    const token = jwt.sign({ id: dbUser.id }, process.env.JWT_SECRET, {
-      expiresIn: "7d",
-    });
+    const token = jwt.sign(
+      { id: dbUser.id },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
 
     res.json({
       token,
@@ -160,11 +162,7 @@ router.post("/google", async (req, res) => {
   }
 });
 
-
-
-
-
-/* ================= GET USER (PARA /me) ================= */
+/* ================= GET USER ================= */
 router.get("/me", async (req, res) => {
   try {
     const auth = req.headers.authorization;

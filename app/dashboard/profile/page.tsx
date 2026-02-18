@@ -11,13 +11,8 @@ export default function ProfilePage() {
   const [daysLeft, setDaysLeft] = useState<number | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
 
-  const [cardNumber, setCardNumber] = useState("");
-  const [expiry, setExpiry] = useState("");
-  const [cvc, setCvc] = useState("");
-
-  const [cardNumberError, setCardNumberError] = useState<string | null>(null);
-  const [expiryError, setExpiryError] = useState<string | null>(null);
-  const [cvcError, setCvcError] = useState<string | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [bio, setBio] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -33,13 +28,14 @@ export default function ProfilePage() {
     fetch("http://localhost:4000/api/auth/me", {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then(res => {
+      .then((res) => {
         if (!res.ok) throw new Error("Unauthorized");
         return res.json();
       })
-      .then(data => {
+      .then((data) => {
         setUser(data);
-        setAvatar(data.avatar_url || null);
+        setFullName(data.name || "");
+        setAvatar(data.avatar || null);
 
         if (data.trial_ends_at) {
           const trialEnd = new Date(data.trial_ends_at);
@@ -75,44 +71,39 @@ export default function ProfilePage() {
     setAvatar(URL.createObjectURL(file));
   };
 
-  /* ================= TARJETA ================= */
+  /* ================= GUARDAR PERFIL ================= */
 
-  const handleCardNumber = (value: string) => {
-    const clean = value.replace(/\D/g, "").slice(0, 16);
-    const formatted = clean.replace(/(.{4})/g, "$1 ").trim();
-    setCardNumber(formatted);
-  };
+  const handleSave = async () => {
+    const token = localStorage.getItem("token");
+    if (!token) return router.push("/auth");
 
-  const validateCardNumber = () => {
-    if (cardNumber.replace(/\s/g, "").length !== 16) {
-      setCardNumberError("Debe tener 16 dígitos");
-    } else setCardNumberError(null);
-  };
+    const formData = new FormData();
+    formData.append("full_name", fullName);
+    formData.append("bio", bio);
 
-  const handleExpiry = (value: string) => {
-    let clean = value.replace(/\D/g, "").slice(0, 4);
-    if (clean.length >= 3) {
-      const month = clean.slice(0, 2);
-      if (Number(month) < 1 || Number(month) > 12) return;
-      clean = `${month}/${clean.slice(2)}`;
+    const file = fileInputRef.current?.files?.[0];
+    if (file) formData.append("avatar", file);
+
+    try {
+      const res = await fetch("http://localhost:4000/api/profile", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        alert(data.message || "Error al guardar");
+        return;
+      }
+
+      alert("Perfil guardado correctamente ✅");
+    } catch {
+      alert("Error de conexión");
     }
-    setExpiry(clean);
-  };
-
-  const validateExpiry = () => {
-    if (!/^\d{2}\/\d{2}$/.test(expiry)) {
-      setExpiryError("Formato inválido (MM/AA)");
-    } else setExpiryError(null);
-  };
-
-  const handleCVC = (value: string) => {
-    setCvc(value.replace(/\D/g, "").slice(0, 4));
-  };
-
-  const validateCVC = () => {
-    if (cvc.length < 3) {
-      setCvcError("Mínimo 3 dígitos");
-    } else setCvcError(null);
   };
 
   if (!user) {
@@ -168,13 +159,23 @@ export default function ProfilePage() {
           {/* DATOS */}
           <div className="space-y-3">
             <p className="text-sm tracking-widest text-[var(--gold)]">
-              CUENTA
+              PERFIL
             </p>
+
             <input
-              disabled
-              value={user.name}
-              className="w-full bg-transparent border border-[var(--border-soft)] rounded-md px-4 py-3 text-sm text-[var(--text-muted)]"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Nombre completo"
+              className="w-full bg-transparent border border-[var(--border-soft)] rounded-md px-4 py-3 text-sm"
             />
+
+            <textarea
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Biografía"
+              className="w-full bg-transparent border border-[var(--border-soft)] rounded-md px-4 py-3 text-sm"
+            />
+
             <input
               disabled
               value={user.email}
@@ -182,65 +183,11 @@ export default function ProfilePage() {
             />
           </div>
 
-          {/* TARJETA */}
-          <div className="border border-[var(--border-soft)] rounded-xl p-5 space-y-4">
-            <p className="text-sm tracking-widest text-[var(--gold)]">
-              MÉTODO DE PAGO
-            </p>
-
-            <div>
-              <input
-                placeholder="Número de tarjeta"
-                value={cardNumber}
-                onChange={(e) => handleCardNumber(e.target.value)}
-                onBlur={validateCardNumber}
-                className="w-full bg-transparent border border-[var(--border-soft)] rounded-md px-4 py-3 text-sm outline-none focus:border-[var(--gold)]"
-              />
-              {cardNumberError && (
-                <p className="text-xs text-red-500 mt-1">
-                  {cardNumberError}
-                </p>
-              )}
-            </div>
-
-            <div className="flex gap-3">
-              <div className="flex-1">
-                <input
-                  placeholder="MM/AA"
-                  value={expiry}
-                  onChange={(e) => handleExpiry(e.target.value)}
-                  onBlur={validateExpiry}
-                  className="w-full bg-transparent border border-[var(--border-soft)] rounded-md px-4 py-3 text-sm outline-none focus:border-[var(--gold)]"
-                />
-                {expiryError && (
-                  <p className="text-xs text-red-500 mt-1">
-                    {expiryError}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex-1">
-                <input
-                  placeholder="CVC"
-                  value={cvc}
-                  onChange={(e) => handleCVC(e.target.value)}
-                  onBlur={validateCVC}
-                  className="w-full bg-transparent border border-[var(--border-soft)] rounded-md px-4 py-3 text-sm outline-none focus:border-[var(--gold)]"
-                />
-                {cvcError && (
-                  <p className="text-xs text-red-500 mt-1">
-                    {cvcError}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-
           {/* PROMO */}
           <div className="border border-[var(--border-soft)] rounded-xl p-4 text-center">
             {daysLeft && daysLeft > 0 ? (
               <p className="text-sm">
-                🎁 Te quedan{" "}
+                Te quedan{" "}
                 <span className="text-[var(--gold)] font-medium">
                   {daysLeft} días
                 </span>{" "}
@@ -254,7 +201,10 @@ export default function ProfilePage() {
           </div>
 
           {/* GUARDAR */}
-          <button className="w-full bg-[var(--gold)] text-black font-medium py-3 rounded-md text-sm">
+          <button
+            onClick={handleSave}
+            className="w-full bg-[var(--gold)] text-black font-medium py-3 rounded-md text-sm"
+          >
             Guardar cambios
           </button>
 

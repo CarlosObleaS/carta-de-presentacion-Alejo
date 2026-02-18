@@ -1,3 +1,8 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+
 interface Social {
   platform: string;
   url: string;
@@ -12,15 +17,7 @@ interface PublicProfileResponse {
   socials: Social[];
 }
 
-async function getProfile(username: string): Promise<PublicProfileResponse | null> {
-  const res = await fetch(
-    `http://localhost:4000/api/profile/public/${username}`,
-    { cache: "no-store" }
-  );
-
-  if (!res.ok) return null;
-  return res.json();
-}
+const API_URL = "http://localhost:4000";
 
 const icons: Record<string, string> = {
   whatsapp: "/icons/whatsapp.svg",
@@ -32,70 +29,93 @@ const icons: Record<string, string> = {
   website: "/icons/website.svg",
 };
 
-export default async function PublicProfilePage({
-  params,
-}: {
-  params: Promise<{ username: string }>;
-}) {
-  const { username } = await params;
-  const data = await getProfile(username);
+export default function PublicProfile() {
+  const params = useParams();
+  const username = params?.username as string;
 
-  if (!data) {
+  const [profile, setProfile] =
+    useState<PublicProfileResponse["profile"] | null>(null);
+  const [socials, setSocials] = useState<Social[]>([]);
+
+  useEffect(() => {
+    if (!username) return;
+
+    const fetchProfile = async () => {
+      try {
+        const res = await fetch(
+          `${API_URL}/api/profile/public/${username}`
+        );
+
+        if (!res.ok) return;
+
+        const data: PublicProfileResponse = await res.json();
+
+        setProfile(data.profile);
+        setSocials(data.socials);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+
+    fetchProfile();
+  }, [username]);
+
+  if (!profile) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center text-white">
-        Perfil no encontrado
+      <div className="min-h-screen flex items-center justify-center text-white bg-black">
+        Cargando perfil...
       </div>
     );
   }
 
-  const { profile, socials } = data;
+  const avatarUrl = profile.avatar
+    ? `${API_URL}/${profile.avatar.replace(/^\/+/, "")}`
+    : "/avatar-placeholder.svg";
 
   return (
-    <div className="min-h-screen bg-black flex items-center justify-center px-4 sm:px-6 lg:px-10 py-10">
-      <div className="w-full max-w-6xl bg-black border border-[#2a2a2a] rounded-2xl p-6 sm:p-10 md:p-12 lg:p-16 flex flex-col md:flex-row gap-10 md:gap-16 shadow-2xl">
+    <div className="min-h-screen bg-[var(--bg-main)] flex items-center justify-center px-6">
+      <div className="border border-[var(--border-soft)] rounded-2xl p-10 shadow-2xl w-full max-w-3xl text-white">
 
-        {/* IZQUIERDA */}
-        <div className="flex flex-col items-center md:items-start justify-between md:w-1/2 text-center md:text-left">
-          <div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl tracking-[0.2em] md:tracking-[0.3em] text-gray-300 uppercase">
-              {profile.full_name}
-            </h1>
+        {/* FOTO + NOMBRE */}
+        <div className="flex flex-col items-center text-center gap-4">
 
-            {profile.bio && (
-              <p className="mt-4 text-gray-400 max-w-sm mx-auto md:mx-0">
-                {profile.bio}
-              </p>
-            )}
+          <div className="w-28 h-28 bg-[#111] rounded-full overflow-hidden flex items-center justify-center border-4 border-[var(--gold)]">
+            <img
+              src={avatarUrl}
+              alt="avatar"
+              className="w-full h-full object-cover"
+            />
           </div>
 
-          {profile.avatar && (
-            <img
-              src={`http://localhost:4000${profile.avatar}`}
-              alt="Avatar"
-              className="w-40 h-40 sm:w-48 sm:h-48 md:w-64 md:h-64 lg:w-72 lg:h-72 object-contain bg-black rounded-xl border-4 border-[#c9a15f] mt-8 md:mt-0"
-            />
-          )}
+          <h1 className="text-3xl font-bold">
+            {profile.full_name || username}
+          </h1>
+
+          <p className="text-[var(--text-muted)] max-w-md">
+            {profile.bio}
+          </p>
+
         </div>
 
-        {/* DERECHA */}
-        <div className="flex flex-col justify-center items-center md:items-start gap-4 md:w-1/2">
-          {socials.map((s, i) => (
-            <a
-              key={i}
-              href={s.url}
-              target="_blank"
-              className="flex items-center gap-4 bg-[#c9a15f] text-black px-6 py-3 rounded-full font-medium w-full sm:w-72 md:w-80 justify-center md:justify-start hover:scale-105 transition"
-            >
-              {icons[s.platform] && (
+        {/* REDES SOCIALES */}
+        <div className="flex justify-center gap-8 mt-10 flex-wrap">
+          {socials.map((s, i) =>
+            icons[s.platform] ? (
+              <a
+                key={i}
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-14 h-14 flex items-center justify-center rounded-full bg-[var(--gold)] shadow-md hover:scale-110 transition"
+              >
                 <img
                   src={icons[s.platform]}
                   alt={s.platform}
-                  className="w-5 h-5 object-contain"
+                  className="w-6 h-6 brightness-0 invert"
                 />
-              )}
-              <span className="capitalize">{s.platform}</span>
-            </a>
-          ))}
+              </a>
+            ) : null
+          )}
         </div>
 
       </div>

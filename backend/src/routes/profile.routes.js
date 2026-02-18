@@ -1,7 +1,7 @@
 import express from "express";
-import jwt from "jsonwebtoken";
 import { pool } from "../db.js";
 import { uploadAvatar } from "../middleware/uploadAvatar.js";
+import { verifyToken } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -16,43 +16,27 @@ function generateUsername(fullName) {
     .replace(/\s+/g, "-");
 }
 
-/* 🔐 Middleware auth */
-const authMiddleware = (req, res, next) => {
-  const auth = req.headers.authorization;
-  if (!auth) return res.status(401).json({ message: "No token" });
-
-  try {
-    const token = auth.split(" ")[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.userId = decoded.id;
-    next();
-  } catch {
-    res.status(401).json({ message: "Token inválido" });
-  }
-};
-
 /* ================= GUARDAR PERFIL ================= */
 router.post(
   "/",
-  authMiddleware,
+  verifyToken,
   uploadAvatar.single("avatar"),
   async (req, res) => {
-    const { full_name, bio, socials } = req.body;
-
-    if (!full_name) {
-      return res
-        .status(400)
-        .json({ message: "El nombre es obligatorio" });
-    }
-
-    const username = generateUsername(full_name);
-
-    const avatarUrl = req.file
-      ? `/uploads/avatars/${req.file.filename}`
-      : null;
-
     try {
-      await pool.query(
+      const { full_name, bio, socials } = req.body;
+
+      if (!full_name) {
+        return res.status(400).json({ message: "El nombre es obligatorio" });
+      }
+
+      const username = generateUsername(full_name);
+
+      const avatarUrl = req.file
+        ? `/uploads/avatars/${req.file.filename}`
+        : null;
+
+      /* 1️⃣ Guardar o actualizar perfil */
+      const profileResult = await pool.query(
         `
         INSERT INTO profiles (user_id, full_name, bio, avatar)
         VALUES ($1,$2,$3,$4)
@@ -61,26 +45,33 @@ router.post(
           full_name = $2,
           bio = $3,
           avatar = COALESCE($4, profiles.avatar)
+        RETURNING id
         `,
         [req.userId, full_name, bio, avatarUrl]
       );
 
+      const profileId = profileResult.rows[0].id;
+
+      /* 2️⃣ Actualizar username en users */
       await pool.query(
         "UPDATE users SET username=$1 WHERE id=$2",
         [username, req.userId]
       );
 
+      /* 3️⃣ Redes sociales */
       await pool.query(
-        "DELETE FROM social_links WHERE user_id=$1",
-        [req.userId]
+        "DELETE FROM social_links WHERE profile_id=$1",
+        [profileId]
       );
 
       if (socials) {
-        for (const s of JSON.parse(socials)) {
+        const parsed = JSON.parse(socials);
+
+        for (const s of parsed) {
           if (s.url?.trim()) {
             await pool.query(
-              "INSERT INTO social_links (user_id, platform, url) VALUES ($1,$2,$3)",
-              [req.userId, s.platform, s.url]
+              "INSERT INTO social_links (profile_id, platform, url) VALUES ($1,$2,$3)",
+              [profileId, s.platform, s.url]
             );
           }
         }
@@ -88,20 +79,59 @@ router.post(
 
       res.json({ message: "Perfil guardado", username });
     } catch (err) {
-      console.error(err);
+      console.error("PROFILE SAVE ERROR:", err);
       res.status(500).json({ message: "Error al guardar perfil" });
     }
   }
 );
 
-/* ================= PERFIL PÚBLICO ================= */
-router.get("/public/:username", async (req, res) => {
-  const { username } = req.params;
-
+/* ================= PERFIL PRIVADO (DASHBOARD) ================= */
+router.get("/me", verifyToken, async (req, res) => {
   try {
     const result = await pool.query(
       `
-      SELECT p.full_name, p.bio, p.avatar, p.user_id
+      SELECT p.id, p.full_name, p.bio, p.avatar, u.username
+      FROM users u
+      JOIN profiles p ON p.user_id = u.id
+      WHERE u.id = $1
+      `,
+      [req.userId]
+    );
+
+    if (!result.rows.length) {
+      return res.json({ profile: null, socials: [] });
+    }
+
+    const profile = result.rows[0];
+
+    const socials = await pool.query(
+      "SELECT platform, url FROM social_links WHERE profile_id=$1",
+      [profile.id]
+    );
+
+    res.json({
+      profile: {
+        full_name: profile.full_name,
+        bio: profile.bio,
+        avatar: profile.avatar,
+        username: profile.username,
+      },
+      socials: socials.rows,
+    });
+  } catch (err) {
+    console.error("PROFILE /me ERROR:", err);
+    res.status(500).json({ message: "Error del servidor" });
+  }
+});
+
+/* ================= PERFIL PUBLICO ================= */
+router.get("/public/:username", async (req, res) => {
+  try {
+    const { username } = req.params;
+
+    const result = await pool.query(
+      `
+      SELECT p.id, p.full_name, p.bio, p.avatar
       FROM users u
       JOIN profiles p ON p.user_id = u.id
       WHERE u.username = $1
@@ -109,15 +139,15 @@ router.get("/public/:username", async (req, res) => {
       [username]
     );
 
-    if (result.rows.length === 0) {
+    if (!result.rows.length) {
       return res.status(404).json({ message: "Perfil no encontrado" });
     }
 
     const profile = result.rows[0];
 
     const socials = await pool.query(
-      "SELECT platform, url FROM social_links WHERE user_id=$1",
-      [profile.user_id]
+      "SELECT platform, url FROM social_links WHERE profile_id=$1",
+      [profile.id]
     );
 
     res.json({ profile, socials: socials.rows });
